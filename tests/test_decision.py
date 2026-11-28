@@ -114,6 +114,12 @@ class TestStrategies:
         assert result.decision == "CLARIFY"
         assert result.correct is True
 
+    def test_unknown_strategy_fails_closed(self):
+        import pytest
+        issue = make_issue()
+        with pytest.raises(ValueError, match="Unknown strategy"):
+            run_triage(issue, "nonexistent_variant")
+
 
 class TestDecisionMetrics:
     def test_false_escalation_detected(self):

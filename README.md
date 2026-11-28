@@ -8,7 +8,7 @@ FlagIQ is an **evidence-driven experimentation and safety-gating platform** for 
 
 - **Problem:** Shipping an automated triage rule or AI policy without proving downstream safety leads to confident wrong answers (`54%+` false-answer rates on real bugs) and wasted engineering time.
 
-- **How Flagsmith Powers It:** Every ticket hits Flagsmith's `triage_strategy` flag (`answer_first` vs. `clarify_first` 50/50 split), logging `$flag_exposure` and `decision_correct` conversions (`379` screened issues + `5` smoke checks = `384` benchmark-run; live UI clicks isolate under `"demo_human_approval"`).
+- **How Flagsmith Powers It:** Every ticket hits Flagsmith's `triage_strategy` flag (`answer_first` vs. `clarify_first` 50/50 split), logging `$flag_exposure` and `decision_correct` conversions (`379` screened issues + `5` smoke checks = `384` benchmark-run, reaching `391` exposures with `40` vs `60` conversions unchanged after live `demo/` UI tests — `"demo_human_approval"` isolated).
 
 - **Headline Finding (`ROLLBACK_SAFETY`):** `clarify_first` wins primary accuracy (`30.5%` vs `20.6%`, `P = 98.6%` local), **yet FlagIQ blocks deployment** because both policies violate the pre-registered `20%` `false_answer` limit (`54.2%` / `67.2%`) and fail all `5` Leave-One-Repo-Out folds.
 
@@ -25,7 +25,7 @@ FlagIQ is an **evidence-driven experimentation and safety-gating platform** for 
 
 ### 3-Command Local Verification
 ```bash
-bash setup.sh                                    # 1. Create .venv, install requirements.txt, init .env, run 33 tests
+bash setup.sh                                    # 1. Create .venv, install requirements.txt, init .env, run 34 tests
 .venv/bin/python scripts/validate_experiment.py  # 2. Prove blind evaluation, zero post-close leakage & temporal guard
 .venv/bin/python app.py                          # 3. Open http://127.0.0.1:8501 & test 1-Click Judge Demo Scenarios
 ```
@@ -36,8 +36,8 @@ bash setup.sh                                    # 1. Create .venv, install requ
 |---|---|---|
 | Live experiment flag & exposure | [`app.py#L120`](app.py#L120), [`scripts/run_experiment.py#L201`](scripts/run_experiment.py#L201) | `fs.get_experiment_flag("triage_strategy", identifier=identity)` assigns variant & records `$flag_exposure` |
 | Occurrence conversion event | [`scripts/run_experiment.py#L228`](scripts/run_experiment.py#L228) | `fs.track_event("decision_correct", identifier=identity)` emitted **only** on benchmark matches (`result.correct == True`) |
-| Isolated demo human approval | [`app.py#L1417`](app.py#L1417) | Interactive `demo/` evaluations emit `"demo_human_approval"` separately — never contaminating `"decision_correct"` |
-| Explicit event buffer flush | [`app.py#L1419`](app.py#L1419), [`scripts/run_experiment.py#L401`](scripts/run_experiment.py#L401) | `fs.flush_events()` drains buffered events before exit (`enable_events=True`) |
+| Isolated demo human approval | [`app.py#L1439`](app.py#L1439) | Interactive `demo/` evaluations emit `"demo_human_approval"` separately — never contaminating `"decision_correct"` |
+| Explicit event buffer flush | [`app.py#L1441`](app.py#L1441), [`scripts/run_experiment.py#L401`](scripts/run_experiment.py#L401) | `fs.flush_events()` drains buffered events before exit (`enable_events=True`) |
 | Blind decision & outcome boundary | [`flagiq/decision.py#L196`](flagiq/decision.py#L196), [`flagiq/decision.py#L226`](flagiq/decision.py#L226) | `decision` locks strictly from creation-time signals before `real_resolution` or post-close fields are accessed |
 | Deployment Eligibility Gate | [`flagiq/bayesian.py#L190`](flagiq/bayesian.py#L190), [`app.py#L185`](app.py#L185) | Separates Deployment Decision (`ROLLBACK_SAFETY` priority), Statistical Winner, Modeled Economic Preference, and 5-fold LOO checks |
 
@@ -147,16 +147,19 @@ FlagIQ puts **fast-deflection (`answer_first`)** and **evidence-gated (`clarify_
 
 ## Experiment Results & Reconciliation (Nov 26 Run)
 
-### 1. Flagsmith Cloud ↔ Local Reconciliation (`As of 26 Nov 2026, 13:41 UTC`)
+### 1. Flagsmith Cloud ↔ Local Reconciliation (`Nov 26 Baseline → Nov 28 Submission Snapshot`)
 ![Flagsmith Cloud Win Probability Panel](assets/win_probability.png)
 
-> **Reconciliation Note:** The running Flagsmith Cloud total (`385`) reflects the **`379` screened historical issues** plus **`5` pre-run smoke probes (`smoke/check#1..5`)** plus **`1` interactive UI test exposure (`demo/...`)** verified via `app.py` (`+1` `Variant_1` exposure, `0` `decision_correct` conversions because interactive `demo/` checks never emit benchmark conversions). The Cloud Hypothesis was updated cleanly in-place without resetting experiment data. *(Note: the earlier screenshot above was captured at `12:38 UTC` with `384` enrolled before the hypothesis edit and interactive UI test.)*
+> **Reconciliation Note:** Flagsmith Cloud tracks exact incremental telemetry without resetting benchmark conversions:
+> - **Nov 26 (`12:38 UTC`, screenshot above):** **`384` enrolled** = **`379` screened historical issues** + **`5` pre-run smoke probes (`smoke/check#1..5`)** (`190` Control / `40` conv = `21.1%` vs `194` Variant_1 / `60` conv = `30.9%`, **`+46.9%`** lift, **`96%`** win prob).
+> - **Nov 26 (`13:41 UTC` check):** **`385` enrolled** (`+1` `demo/` UI probe on `Variant_1`, `0` extra `decision_correct` events). The Cloud Hypothesis was updated cleanly in-place without resetting experiment data.
+> - **Nov 28 (submission snapshot):** **`391` enrolled** after **`6` additional live `demo/` UI exposure checks** via localhost/Render (`190` Control / `21.1%` vs **`201` Variant_1 / `29.9%`**, **`+41.8%`** lift, **`95%`** win prob), while **`decision_correct` conversions stayed untouched at `40` vs `60`** — proving interactive UI testing never pollutes benchmark metrics.
 
-| Arm | Screened Historical Dataset (`379` issues) | Smoke (`smoke/check#1..5`) + `1` UI Demo | Expected Flagsmith Total | Flagsmith Cloud UI |
+| Arm | Screened Benchmark (`379` issues) | Smoke (`5`) + Isolated `demo/` UI (`7`) | Expected Flagsmith Total | Flagsmith Cloud (`Nov 28` Submission) |
 |---|---|---|---|---|
-| `answer_first` (`Control`) | `39 / 189` (`20.6%`) | `+1` exp, `+1` conv | `190` (`21.05%`) | **`190`** exposures, **`21.1%`** Occ. Rate |
-| `clarify_first` (`Variant_1`) | `58 / 190` (`30.5%`) | `+5` exp (`4` smoke + `1` `demo/`), `+2` conv | `195` (`30.77%`) | **`195`** exposures, **`30.8%`** Occ. Rate |
-| **Combined** | `97 / 379` | `+6` exp, `+3` conv | **`385`** enrolled | **`385`** enrolled, **`+46.2%`** lift, **`96%`** win prob |
+| `answer_first` (`Control`) | `39 / 189` (`20.6%`) | `+1` exp, `+1` conv | `190` / `40` conv (`21.05%`) | **`190`** exposures, `40` conv (**`21.1%`**) |
+| `clarify_first` (`Variant_1`) | `58 / 190` (`30.5%`) | `+11` exp (`4` smoke + `7` `demo/`), `+2` conv | `201` / `60` conv (`29.85%`) | **`201`** exposures, `60` conv (**`29.9%`**) |
+| **Combined** | `97 / 379` | `+12` exp (`5` smoke + `7` `demo/`), `+3` conv | **`391`** enrolled | **`391`** enrolled, **`+41.8%`** lift, **`95%`** win prob |
 
 ### 2. Three Strictly Separated Decisions
 ![FlagIQ Dashboard Verdict and Modeled ROI](assets/flagiq_dashboard_verdict_roi.png)
@@ -223,8 +226,8 @@ All **five** repository-exclusion folds independently fail safety eligibility (`
 
 1. **Strict `UNKNOWN` Exclusion ([`scripts/scrape_github_issues.py`](scripts/scrape_github_issues.py)):** Checks `merged_at` strictly on PRs, quarantines `stale[bot]` / `not_planned` / unmerged closures to `excluded_unknown.json` (`447` excluded), and exports `audit_sample_50.json` for spot-checking.
 2. **LOO Sample Floor ([`flagiq/bayesian.py`](flagiq/bayesian.py)):** Each 4-repo LOO fold applies a configured equal-weight floor of `n >= 80/arm` (`int(100 × (K - 1)/K)`); our `379`-issue screened dataset yields `136–162/arm` per fold, clearing `80/arm` across all 5 folds.
-3. **Demo vs. Benchmark Isolation ([`app.py#L1417`](app.py#L1417)):** Interactive UI clicks force `demo/` identifiers and emit `"demo_human_approval"` separately so judge tests never pollute `"decision_correct"`.
-4. **Crash Recovery & Reconciliation ([`scripts/run_experiment.py`](scripts/run_experiment.py)):** `--resume` commits `results.json` atomically before `processed.json`; remote `$flag_exposure` delivery is at-least-once on hard `SIGKILL` before disk commit and reconciled post-run against Flagsmith Cloud counts (`379` benchmark + `5` smoke probes + `1` UI `demo/` evaluation = `385`).
+3. **Demo vs. Benchmark Isolation ([`app.py#L1439`](app.py#L1439)):** Interactive UI clicks force `demo/` identifiers and emit `"demo_human_approval"` separately so judge tests never pollute `"decision_correct"`.
+4. **Crash Recovery & Reconciliation ([`scripts/run_experiment.py`](scripts/run_experiment.py)):** `--resume` commits `results.json` atomically before `processed.json`; remote `$flag_exposure` delivery is at-least-once on hard `SIGKILL` before disk commit and reconciled post-run against Flagsmith Cloud counts (`379` benchmark + `5` smoke probes + `7` UI `demo/` evaluations = `391` by submission, keeping `40` vs `60` conversions unchanged).
 
 ---
 
@@ -239,7 +242,7 @@ Per official Toggle Wars 2026 Rule 04 ([`wemakedevs.org/hackathons/flagsmith/rul
 ```bash
 git clone https://github.com/CodeUltr0n/FlagIQ
 cd FlagIQ
-bash setup.sh                                         # installs dependencies into .venv, prepares .env, runs 33 tests
+bash setup.sh                                         # installs dependencies into .venv, prepares .env, runs 34 tests
 # Fill GITHUB_TOKEN and FLAGSMITH_ENV_KEY in .env
 
 .venv/bin/python scripts/smoke_test_flagsmith.py      # 1. Verify live Flagsmith exposure & conversion ingestion
@@ -260,7 +263,7 @@ bash setup.sh                                         # installs dependencies in
 |---|---|
 | **How do you know `clarify_first` didn't simply receive easier issues?** | [`scripts/validate_experiment.py`](scripts/validate_experiment.py) verifies deterministic Flagsmith hashing, creation-time covariate balance (`complexity 0.746 vs 0.764`, body length, linked PR rate), blind decision locking at [`flagiq/decision.py#L196`](flagiq/decision.py#L196) before post-close fields at [`#L226`](flagiq/decision.py#L226), zero confidence leakage, temporal peer isolation, and `447` `UNKNOWN` exclusions. |
 | **Why does Flagsmith show `95%–96%` win probability while FlagIQ blocks deployment?** | Flagsmith evaluates `decision_correct` conversion lift; FlagIQ applies independent downstream error caps ([`config/policy.yaml#L30`](config/policy.yaml#L30)). Both arms exceed `max_false_answer_rate = 20%` (`54.2%` / `67.2%`), fail all 5 Leave-One-Repo-Out folds, and fail to beat the trivial `Always Escalate` bar (`74.1%`), triggering `ROLLBACK_SAFETY`. |
-| **Is Flagsmith actually essential here, or just a toggle?** | Remove Flagsmith and you lose runtime `triage_strategy` routing, `$flag_exposure` logging, `decision_correct` cohort tracking, isolated UI audit telemetry (`demo_human_approval` at [`app.py#L1417`](app.py#L1417)), and zero-redeploy kill-switches across production rollouts. |
+| **Is Flagsmith actually essential here, or just a toggle?** | Remove Flagsmith and you lose runtime `triage_strategy` routing, `$flag_exposure` logging, `decision_correct` cohort tracking, isolated UI audit telemetry (`demo_human_approval` at [`app.py#L1439`](app.py#L1439)), and zero-redeploy kill-switches across production rollouts. |
 | **Isn't this just a GitHub classifier or threshold script?** | GitHub issues provide a real, public, machine-readable dataset; the harness itself is domain-agnostic and directly wraps support routing, lead scoring, or moderation pipelines behind `triage_strategy`. |
 | **Why test only two strategies (`answer_first` vs. `clarify_first`)?** | Splitting `379` screened issues 50/50 (`189` vs `190`) clears our `n >= 80/arm` Leave-One-Repo-Out sample floor across all 5 repository folds; a third arm reduces statistical power per cohort (`~126/arm`). |
 | **Why keep `ANSWER` labels if audit confirmed only `3/10`?** | Dropping a noisy class *after* inspecting results is post-hoc p-hacking. Keeping all `379` tickets, disclosing the single-rater audit (`42/50 = 84%` overall), and showing `ROLLBACK_SAFETY` rests on `ESCALATE` misses (`36/37` confirmed at [`flagiq/decision.py#L228`](flagiq/decision.py#L228)) keeps the verdict scientifically honest. |

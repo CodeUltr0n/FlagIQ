@@ -181,7 +181,7 @@ def run_triage(
     """
     policy = _load_policy()
     if strategy not in policy["strategies"]:
-        strategy = "answer_first"
+        raise ValueError(f"Unknown strategy {strategy!r}; expected one of {sorted(policy['strategies'])}")
     thresholds = policy["strategies"][strategy]
     cost_cfg = policy.get("cost_model", {})
 

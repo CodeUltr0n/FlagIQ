@@ -306,6 +306,14 @@ def _compute_metrics() -> dict:
         else (VARIANT_A if bayes.prob_a_beats_b >= win_thr else "inconclusive")
     )
 
+    cost_cfg = policy.get("cost_model", {})
+    correct_usd = float(cost_cfg.get("correct_decision_usd", 15.0))
+    fe_usd = float(cost_cfg.get("false_escalation_usd", 45.0))
+    n_tot = len(results) or 1
+    ae_correct = sum(1 for r in results if r.get("real_resolution") == "ESCALATE")
+    ae_fe = len(results) - ae_correct
+    ae_net = ae_correct * correct_usd - ae_fe * fe_usd
+
     return {
         "source": source,
         "total": len(results),
@@ -313,6 +321,16 @@ def _compute_metrics() -> dict:
         "quarantined_unknown": quarantined_unknown,
         "flagsmith_connected": _get_flagsmith_client() is not None,
         "engineer_hourly_rate_usd": hourly_rate,
+        "trivial_baseline": {
+            "name": "Always Escalate",
+            "correct": ae_correct,
+            "total": len(results),
+            "accuracy": round(ae_correct / n_tot * 100, 1),
+            "false_answer": 0.0,
+            "false_escalation": round(ae_fe / n_tot * 100, 1),
+            "net_usd": round(ae_net, 0),
+            "avg_net_usd": round(ae_net / n_tot, 2),
+        },
         "variant_a": {"name": VARIANT_A, **summarize(a)},
         "variant_b": {"name": VARIANT_B, **summarize(b)},
         "bayesian": {
@@ -738,7 +756,7 @@ HTML_PAGE = """<!DOCTYPE html>
               <input type="text" id="issue-id" name="identity" required minlength="3"
                      autocorrect="off" autocapitalize="none" spellcheck="false"
                      value="python/cpython#101" aria-describedby="id-help">
-              <span id="id-help" class="hint">Flip default in Flagsmith Round 04 and click Evaluate again to watch routing adapt with zero redeploy.</span>
+              <span id="id-help" class="hint">Flip default in Flagsmith Cloud and click Evaluate again to watch routing adapt with zero redeploy.</span>
             </div>
             <div class="form-group">
               <label for="issue-title">Title <span aria-hidden="true">*</span></label>
@@ -921,7 +939,7 @@ HTML_PAGE = """<!DOCTYPE html>
         fillPreset(presets[0]);
         if (hint) {
           hint.textContent = presets.length <= 5
-            ? `Showing ${presets.length} built-in sample tickets (cloud preview; 379-issue benchmark dataset is gitignored).`
+            ? `Showing ${presets.length} built-in sample tickets (benchmark fixtures unavailable).`
             : `Showing top ${Math.min(25, presets.length)} of ${presets.length} screened historical issues.`;
         }
       } else if (hint) {
@@ -1234,6 +1252,10 @@ HTML_PAGE = """<!DOCTYPE html>
       addTextRow(bPanel, '1. Deployment Decision (Safety Precedence)', `${by.recommendation} — eligible winner: ${by.winning_variant}`);
       addTextRow(bPanel, '2. Statistical Winner (Primary Accuracy)', `${by.stat_leader} (+${by.absolute_diff_pct}pp, rel lift ${by.relative_lift_pct >= 0 ? '+' : ''}${by.relative_lift_pct}%, P=${by.prob_b_beats_a_pct}%)`);
       addTextRow(bPanel, '3. Economic Preference (Modeled Only)', `${econLeader} (+$${Math.abs(m.variant_b.avg_net_usd - m.variant_a.avg_net_usd).toFixed(2)}/ticket projected; blocked)`);
+      if (m.trivial_baseline) {
+        const tb = m.trivial_baseline;
+        addTextRow(bPanel, 'Trivial Baseline (Always Escalate)', `${tb.accuracy}% acc (${tb.correct}/${tb.total}), 0.0% FA, ${tb.false_escalation}% FE ($${tb.avg_net_usd.toFixed(2)}/issue)`);
+      }
       addTextRow(bPanel, '95% Credible Intervals', `A: ${by.ci_a[0]}–${by.ci_a[1]}% | B: ${by.ci_b[0]}–${by.ci_b[1]}%`);
 
       const looStatus = !by.loo_evaluated ? 'NOT VERIFIED' : (by.loo_robust ? 'PASS' : 'FAIL');
@@ -1329,7 +1351,7 @@ HTML_PAGE = """<!DOCTYPE html>
       const qNote = document.getElementById('quartile-note');
       if (qNote && m.quartiles.length > 0) {
         const q1 = m.quartiles[0];
-        qNote.textContent = `Stratified interpretation: Performance varies across creation-time complexity quartiles. In ${q1.quartile}, ${m.variant_a.name} (${q1.a_acc}%, n=${q1.a_n}) outperforms ${m.variant_b.name} (${q1.b_acc}%, n=${q1.b_n}), reversing the aggregate accuracy ranking (${m.variant_a.accuracy}% vs ${m.variant_b.accuracy}%). Overall accuracy lift does not imply superiority in every complexity segment.`;
+        qNote.textContent = `Stratified interpretation: Performance varies across creation-time complexity quartiles. In ${q1.quartile}, ${m.variant_a.name} (${q1.a_acc}%, n=${q1.a_n}) outperforms ${m.variant_b.name} (${q1.b_acc}%, n=${q1.b_n}), reversing the aggregate accuracy ranking (${m.variant_a.accuracy}% vs ${m.variant_b.accuracy}%), though this exploratory Q1 split is not statistically significant. Overall accuracy lift does not imply superiority in every complexity segment.`;
       }
     }
 
